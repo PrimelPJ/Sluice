@@ -29,15 +29,16 @@ def _to_decimal(value: Any, field: str) -> Decimal:
 
 
 def _parse_ts(value: Any) -> datetime:
-    if isinstance(value, (int, float)):
-        return datetime.fromtimestamp(float(value), tz=timezone.utc)
     try:
+        if isinstance(value, (int, float)):
+            return datetime.fromtimestamp(float(value), tz=timezone.utc)
         # Coinbase returns e.g. "2024-05-01T12:00:00.000000Z"
         cleaned = str(value).replace("Z", "+00:00")
         dt = datetime.fromisoformat(cleaned)
-    except ValueError as exc:
+        return dt.astimezone(timezone.utc) if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+    except (ValueError, OverflowError, OSError) as exc:
+        # OverflowError/OSError come from out-of-range values such as 1e20 or year 0001 with an offset.
         raise ValidationError(f"unparseable timestamp: {value!r}") from exc
-    return dt.astimezone(timezone.utc) if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
 
 
 @dataclass(frozen=True)
