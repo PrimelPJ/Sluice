@@ -53,3 +53,9 @@ def test_record_id_is_deterministic():
     a = EnrichedTick.from_raw(r, 1, 120)
     b = EnrichedTick.from_raw(r, 1, 120)
     assert a.record_id == b.record_id
+
+
+@pytest.mark.parametrize("bad_ts", [1e20, "0001-01-01T00:00:00+05:00"])
+def test_out_of_range_timestamp_rejected(bad_ts):
+    with pytest.raises(ValidationError):
+        EnrichedTick.from_raw(_raw(source_ts=bad_ts), 1, 120)

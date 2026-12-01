@@ -89,3 +89,21 @@ def test_serving_routes():
             None,
         )
         assert missing["statusCode"] == 404
+
+
+def test_transform_marks_overflow_timestamp_failed_without_crashing(monkeypatch):
+    import base64
+    import json
+
+    from transform.handler import handler
+
+    monkeypatch.setenv("SCHEMA_VERSION", "1")
+    now = "2024-05-01T12:00:00+00:00"
+    good = dict(product_id="BTC-USD", price="1", bid="1", ask="1", volume_24h="1", source_ts=now, ingest_ts=now)
+    bad = {**good, "source_ts": 1e20}
+
+    def rec(rid, d):
+        return {"recordId": rid, "data": base64.b64encode(json.dumps(d).encode()).decode()}
+
+    out = handler({"records": [rec("good", good), rec("bad", bad)]}, None)["records"]
+    assert [r["result"] for r in out] == ["Ok", "ProcessingFailed"]
