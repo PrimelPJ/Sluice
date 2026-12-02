@@ -57,7 +57,7 @@ def handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
                 }
             )
             ok += 1
-        except (ValidationError, KeyError, TypeError, json.JSONDecodeError) as exc:
+        except (ValidationError, KeyError, TypeError, ValueError) as exc:  # ValueError covers bad base64, bad UTF-8 and bad JSON
             failed += 1
             log_event(log, logging.WARNING, "record rejected", record_id=rid, error=str(exc))
             out.append({"recordId": rid, "result": "ProcessingFailed", "data": record["data"]})
