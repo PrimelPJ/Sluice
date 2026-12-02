@@ -107,3 +107,22 @@ def test_transform_marks_overflow_timestamp_failed_without_crashing(monkeypatch)
 
     out = handler({"records": [rec("good", good), rec("bad", bad)]}, None)["records"]
     assert [r["result"] for r in out] == ["Ok", "ProcessingFailed"]
+
+
+def test_transform_marks_undecodable_records_failed_without_crashing(monkeypatch):
+    import base64
+    import json
+
+    from transform.handler import handler
+
+    monkeypatch.setenv("SCHEMA_VERSION", "1")
+    now = "2024-05-01T12:00:00+00:00"
+    good = dict(product_id="BTC-USD", price="1", bid="1", ask="1", volume_24h="1", source_ts=now, ingest_ts=now)
+    records = [
+        {"recordId": "good", "data": base64.b64encode(json.dumps(good).encode()).decode()},
+        {"recordId": "not-utf8", "data": base64.b64encode(b"\xff\xfe{").decode()},
+        {"recordId": "not-base64", "data": "!!!notb64"},
+    ]
+    out = handler({"records": records}, None)["records"]
+    assert [r["result"] for r in out] == ["Ok", "ProcessingFailed", "ProcessingFailed"]
+    assert out[1]["data"] == records[1]["data"]
