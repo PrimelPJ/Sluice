@@ -10,8 +10,8 @@ on the same shard and in order.
 """
 from __future__ import annotations
 
+import http.client
 import json
-import urllib.error
 import urllib.request
 from typing import Any
 
@@ -60,7 +60,10 @@ def handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
                     "PartitionKey": product_id,
                 }
             )
-        except (urllib.error.URLError, RuntimeError, ValueError, KeyError) as exc:
+        # OSError covers URLError, timeouts and connection resets. A read that
+        # dies part way raises these directly, not wrapped in URLError, and one
+        # bad product must not stop the others from being sent.
+        except (OSError, http.client.HTTPException, RuntimeError, ValueError, KeyError) as exc:
             failures += 1
             log_event(log, logging.ERROR, "fetch failed", product=product_id, error=str(exc))
             _to_dlq(cfg.dlq_url, product_id, str(exc))

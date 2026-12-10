@@ -1,7 +1,10 @@
 import base64
+import http.client
 import json
 from datetime import datetime, timezone
 from unittest.mock import MagicMock, patch
+
+import pytest
 
 
 def _fh_record(rid, body):
@@ -126,3 +129,41 @@ def test_transform_marks_undecodable_records_failed_without_crashing(monkeypatch
     out = handler({"records": records}, None)["records"]
     assert [r["result"] for r in out] == ["Ok", "ProcessingFailed", "ProcessingFailed"]
     assert out[1]["data"] == records[1]["data"]
+
+
+def _run_producer_with_fetch_errors(error):
+    from producer import handler as h
+
+    ticker = {"price": "60000.5", "bid": "60000", "ask": "60001", "volume": "10",
+              "time": datetime.now(timezone.utc).isoformat()}
+
+    with patch.object(h, "_fetch_ticker", side_effect=[error, ticker]), \
+         patch.object(h, "_kinesis") as kin, patch.object(h, "_sqs") as sqs, \
+         patch.object(h, "producer_config") as cfg:
+        cfg.return_value = MagicMock(
+            products=("BTC-USD", "ETH-USD"),
+            source_base_url="https://x",
+            stream_name="s",
+            dlq_url="d",
+        )
+        kin.put_records.return_value = {"FailedRecordCount": 0, "Records": [{}]}
+        result = h.handler({}, None)
+    return result, kin, sqs
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        TimeoutError("read timed out"),
+        ConnectionResetError("reset by peer"),
+        http.client.IncompleteRead(b"par"),
+        http.client.RemoteDisconnected("closed"),
+    ],
+)
+def test_producer_one_network_error_does_not_lose_the_other_products(error):
+    result, kin, sqs = _run_producer_with_fetch_errors(error)
+
+    assert result == {"put": 1, "failures": 1}
+    sqs.send_message.assert_called_once()
+    sent = kin.put_records.call_args.kwargs["Records"]
+    assert [r["PartitionKey"] for r in sent] == ["ETH-USD"]
